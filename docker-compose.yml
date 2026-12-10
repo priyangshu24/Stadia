@@ -1,0 +1,18 @@
+# Local infrastructure for machines with Docker (not used on the original dev machine, which runs
+# embedded PostgreSQL via `npm run db:start`). Untested on that machine — no Docker available there.
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: stadia
+      POSTGRES_PASSWORD: stadia_dev
+      POSTGRES_DB: stadia
+    ports: ["15432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data", "./infrastructure/docker/init-test-db.sql:/docker-entrypoint-initdb.d/init-test-db.sql:ro"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U stadia"], interval: 5s, retries: 10 }
+  redis:
+    # Optional: STADIA's correctness never depends on Redis (PostgreSQL is the lock authority).
+    image: redis:7
+    ports: ["6379:6379"]
+volumes:
+  pgdata:

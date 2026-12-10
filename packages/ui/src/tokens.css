@@ -1,0 +1,149 @@
+/*
+ * STADIA design tokens — shared by the fan app and the admin app.
+ * Usage in an app's globals.css:
+ *   @import "tailwindcss";
+ *   @import "@stadia/ui/tokens.css";
+ *   @source "../../../../packages/ui/src";
+ *
+ * Dark, cinematic by default. Electric green = primary action / available.
+ * Electric blue = selection / focus / "yours".
+ */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Surfaces: deep charcoal, layered. */
+  --bg: #07090c;
+  --bg-elevated: #0d1116;
+  --surface: #11161c;
+  --surface-2: #171d25;
+  --surface-3: #1f2630;
+  --line: rgb(255 255 255 / 0.08);
+  --line-strong: rgb(255 255 255 / 0.14);
+
+  /* Text */
+  --fg: #eef2f6;
+  --fg-muted: #93a0b0;
+  --fg-subtle: #5f6b7a;
+
+  /* Brand accents */
+  --pitch: #2bf07f;          /* electric green */
+  --pitch-strong: #12d968;
+  --pitch-ink: #031b0c;      /* text on green */
+  --volt: #3da9ff;           /* electric blue */
+  --volt-strong: #1f8fff;
+  --volt-ink: #021526;
+
+  /* Feedback */
+  --warn: #ffc53d;
+  --danger: #ff5a5f;
+  --success: var(--pitch);
+
+  /* Seat states (also used by the 3D scene) */
+  --seat-available: #22d36b;
+  --seat-selected: #3da9ff;
+  --seat-locked: #ffc53d;
+  --seat-booked: #4a5260;
+  --seat-booked-accent: #ff5a5f;
+  --seat-unavailable: #232a33;
+
+  /* Glass */
+  --glass-bg: rgb(17 22 28 / 0.62);
+  --glass-line: rgb(255 255 255 / 0.10);
+  --glass-blur: 18px;
+
+  /* Radii & elevation */
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 26px;
+  --shadow-lift: 0 24px 60px -24px rgb(0 0 0 / 0.75);
+  --glow-pitch: 0 0 0 1px rgb(43 240 127 / 0.35), 0 8px 30px -6px rgb(43 240 127 / 0.45);
+  --glow-volt: 0 0 0 1px rgb(61 169 255 / 0.40), 0 8px 30px -6px rgb(61 169 255 / 0.45);
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-fast: 140ms;
+  --dur: 240ms;
+  --dur-slow: 600ms;
+
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-elevated: var(--bg-elevated);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-pitch: var(--pitch);
+  --color-pitch-strong: var(--pitch-strong);
+  --color-pitch-ink: var(--pitch-ink);
+  --color-volt: var(--volt);
+  --color-volt-strong: var(--volt-strong);
+  --color-volt-ink: var(--volt-ink);
+  --color-warn: var(--warn);
+  --color-danger: var(--danger);
+  --color-seat-available: var(--seat-available);
+  --color-seat-selected: var(--seat-selected);
+  --color-seat-locked: var(--seat-locked);
+  --color-seat-booked: var(--seat-booked);
+  --color-seat-unavailable: var(--seat-unavailable);
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-sora), var(--font-inter), ui-sans-serif, sans-serif;
+  --font-mono: var(--font-mono-jb), ui-monospace, monospace;
+
+  --radius-sm: var(--radius-sm);
+  --radius-md: var(--radius);
+  --radius-lg: var(--radius-lg);
+  --radius-xl: var(--radius-xl);
+
+  --ease-out-expo: var(--ease-out);
+}
+
+@layer base {
+  html { background: var(--bg); color: var(--fg); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  body { font-family: var(--font-sans); background: var(--bg); min-height: 100dvh; }
+  ::selection { background: rgb(61 169 255 / 0.35); }
+  :focus-visible { outline: 2px solid var(--volt); outline-offset: 2px; border-radius: 4px; }
+  * { scrollbar-color: var(--surface-3) transparent; }
+}
+
+@layer components {
+  /* Frosted glass panel used over the 3D scene. */
+  .glass {
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-line);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+    backdrop-filter: blur(var(--glass-blur)) saturate(140%);
+    box-shadow: var(--shadow-lift);
+  }
+  /* Subtle grain + vignette for cinematic sections. */
+  .stage-vignette {
+    background:
+      radial-gradient(120% 80% at 50% 0%, rgb(43 240 127 / 0.08), transparent 60%),
+      radial-gradient(100% 60% at 50% 100%, rgb(61 169 255 / 0.07), transparent 60%),
+      var(--bg);
+  }
+  .hairline-grid {
+    background-image:
+      linear-gradient(to right, rgb(255 255 255 / 0.035) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(255 255 255 / 0.035) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+  .text-gradient {
+    background: linear-gradient(100deg, var(--fg) 20%, var(--pitch) 55%, var(--volt) 90%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .num { font-variant-numeric: tabular-nums; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; scroll-behavior: auto !important; }
+}

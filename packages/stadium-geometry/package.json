@@ -1,0 +1,18 @@
+{
+  "name": "@stadia/stadium-geometry",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic stadium seat-layout generator (bowl-v1). Shared by API (persist coordinates) and web/admin (render).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

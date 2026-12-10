@@ -1,0 +1,890 @@
+// STADIA — PostgreSQL schema (modular monolith). Money is integer paise. Timestamps are UTC (timestamptz).
+// Extra constraints that Prisma can't express (CHECKs, partial unique indexes) live in SQL migrations.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+/* ============================== identity ============================== */
+
+enum Role {
+  SUPER_ADMIN
+  EVENT_ADMIN
+  FINANCE_ADMIN
+  GATE_MANAGER
+  GATE_STAFF
+  CUSTOMER_SUPPORT
+  CUSTOMER
+}
+
+model User {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique // stored lower-cased
+  passwordHash String
+  name         String
+  phone        String?
+  role         Role      @default(CUSTOMER)
+  /// Bumped to invalidate every session of this user (logout-all, role change, disable).
+  tokenVersion Int       @default(0)
+  disabledAt   DateTime? @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(6)
+
+  locks         SeatLock[]
+  bookings      Booking[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+  devicesAdded  GateDevice[]    @relation("DeviceRegisteredBy")
+  entryLogs     EntryLog[]      @relation("EntryStaff")
+  incidents     Incident[]
+  assignments   GateAssignment[] @relation("AssignedBy")
+}
+
+/* ============================== venue ============================== */
+
+model Stadium {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique
+  name      String
+  city      String
+  country   String
+  timezone  String // IANA, e.g. Asia/Kolkata
+  latitude  Float
+  longitude Float
+  isDemo    Boolean  @default(true)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  layouts StadiumLayout[]
+  events  Event[]
+  gates   Gate[]
+}
+
+enum LayoutStatus {
+  DRAFT
+  ACTIVE
+  RETIRED
+}
+
+/// A frozen version of the seating geometry. Events pin a layout so bookings keep their seat mapping.
+model StadiumLayout {
+  id           String       @id @default(uuid()) @db.Uuid
+  stadiumId    String       @db.Uuid
+  version      Int
+  status       LayoutStatus @default(DRAFT)
+  generatorKey String // stadium-engine config key
+  sport        Sport?
+  paramsHash   String // sha256 of the generator parameters
+  seatCount    Int          @default(0)
+  createdAt    DateTime     @default(now()) @db.Timestamptz(6)
+
+  stadium     Stadium      @relation(fields: [stadiumId], references: [id])
+  stands      Stand[]
+  blocks      Block[]
+  seats       Seat[]
+  events      Event[]
+  accessNodes AccessNode[]
+
+  @@unique([stadiumId, version])
+}
+
+model Stand {
+  id        String @id @default(uuid()) @db.Uuid
+  layoutId  String @db.Uuid
+  code      String // N, E, S, W, NE …
+  name      String
+  sortOrder Int    @default(0)
+
+  layout       StadiumLayout       @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+  blocks       Block[]
+  gateAccesses GateSectionAccess[]
+
+  @@unique([layoutId, code])
+}
+
+model Block {
+  id       String @id @default(uuid()) @db.Uuid
+  layoutId String @db.Uuid
+  standId  String @db.Uuid
+  code     String // e.g. E03-L
+  tier     Int
+  tierName String
+  label    String
+
+  layout       StadiumLayout       @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+  stand        Stand               @relation(fields: [standId], references: [id], onDelete: Cascade)
+  rows         SeatingRow[]
+  seats        Seat[]
+  gateAccesses GateSectionAccess[]
+  gateRoutes   GateRoute[]
+  accessNodes  AccessNode[]
+
+  @@unique([layoutId, code])
+  @@index([standId])
+}
+
+model SeatingRow {
+  id        String @id @default(uuid()) @db.Uuid
+  blockId   String @db.Uuid
+  rowNumber Int
+  label     String
+
+  block Block  @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  seats Seat[]
+
+  @@unique([blockId, rowNumber])
+}
+
+enum SeatCategory {
+  GENERAL
+  UPPER
+  LOWER
+  PREMIUM
+  VIP
+  HOSPITALITY
+}
+
+model Seat {
+  id         String       @id @default(uuid()) @db.Uuid
+  layoutId   String       @db.Uuid
+  blockId    String       @db.Uuid
+  rowId      String       @db.Uuid
+  /// Stable, human-readable seat code, unique within the layout (e.g. ARF-E03-L-08-014).
+  code       String
+  /// Position in the stadium-engine output order (wire format for availability is one byte per ordinal).
+  ordinal    Int
+  seatNumber Int
+  x          Float
+  y          Float
+  z          Float
+  rotationY  Float
+  category   SeatCategory
+  accessible Boolean      @default(false)
+
+  layout     StadiumLayout @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+  block      Block         @relation(fields: [blockId], references: [id], onDelete: Cascade)
+  row        SeatingRow    @relation(fields: [rowId], references: [id], onDelete: Cascade)
+  eventSeats EventSeat[]
+
+  @@unique([layoutId, code])
+  @@unique([layoutId, ordinal])
+  @@index([blockId])
+}
+
+/* ============================== events ============================== */
+
+enum Sport {
+  CRICKET
+  FOOTBALL
+  OTHER
+}
+
+model Team {
+  id           String  @id @default(uuid()) @db.Uuid
+  code         String  @unique
+  name         String
+  shortName    String
+  sport        Sport
+  primaryColor String
+  /// Official crest image (site path or URL). Only set when the club has granted permission; else a generated badge is shown.
+  logoUrl      String?
+  isDemo       Boolean @default(true)
+
+  homeEvents Event[] @relation("HomeTeam")
+  awayEvents Event[] @relation("AwayTeam")
+}
+
+enum EventStatus {
+  DRAFT
+  PUBLISHED
+  ON_SALE
+  SALES_CLOSED
+  COMPLETED
+  CANCELLED
+  POSTPONED
+}
+
+model Event {
+  id           String      @id @default(uuid()) @db.Uuid
+  code         String      @unique
+  title        String
+  sport        Sport
+  homeTeamId   String      @db.Uuid
+  awayTeamId   String      @db.Uuid
+  stadiumId    String      @db.Uuid
+  layoutId     String?     @db.Uuid
+  startsAt     DateTime    @db.Timestamptz(6)
+  timezone     String
+  salesOpenAt  DateTime    @db.Timestamptz(6)
+  salesCloseAt DateTime    @db.Timestamptz(6)
+  gatesOpenAt  DateTime    @db.Timestamptz(6)
+  gatesCloseAt DateTime    @db.Timestamptz(6)
+  /// Default last-entry time; per-category overrides in EventEntryWindow.
+  lastEntryAt  DateTime    @db.Timestamptz(6)
+  lockMinutes  Int         @default(8)
+  maxSeatsPerBooking Int   @default(10)
+  status       EventStatus @default(DRAFT)
+  isDemo       Boolean     @default(true)
+  description  String?
+  /// e.g. { "refundableUntilHours": 48, "refundPercent": 90 }
+  cancellationPolicy Json
+  createdAt    DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime    @updatedAt @db.Timestamptz(6)
+
+  homeTeam     Team                @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeam     Team                @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  stadium      Stadium             @relation(fields: [stadiumId], references: [id])
+  layout       StadiumLayout?      @relation(fields: [layoutId], references: [id])
+  pricing      EventPricing[]
+  entryWindows EventEntryWindow[]
+  eventSeats   EventSeat[]
+  locks        SeatLock[]
+  bookings     Booking[]
+  tickets      Ticket[]
+  discounts    Discount[]
+  assignments  GateAssignment[]
+  gateCreds    GateCredential[]
+  entryLogs    EntryLog[]
+
+  @@index([status, startsAt])
+}
+
+model EventPricing {
+  id         String       @id @default(uuid()) @db.Uuid
+  eventId    String       @db.Uuid
+  category   SeatCategory
+  pricePaise Int
+  currency   String       @default("INR")
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, category])
+}
+
+/// Category-specific entry window (e.g. VIP 15:30–19:00). Falls back to Event.gatesOpenAt/lastEntryAt.
+model EventEntryWindow {
+  id       String       @id @default(uuid()) @db.Uuid
+  eventId  String       @db.Uuid
+  category SeatCategory
+  opensAt  DateTime     @db.Timestamptz(6)
+  closesAt DateTime     @db.Timestamptz(6)
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, category])
+}
+
+/* ============================== inventory ============================== */
+
+enum EventSeatStatus {
+  AVAILABLE
+  LOCKED
+  BOOKED
+  UNAVAILABLE
+  BLOCKED
+}
+
+model EventSeat {
+  id        String          @id @default(uuid()) @db.Uuid
+  eventId   String          @db.Uuid
+  seatId    String          @db.Uuid
+  status    EventSeatStatus @default(AVAILABLE)
+  /// Incremented on every state change (optimistic concurrency + client reconciliation).
+  version   Int             @default(0)
+  lockId    String?         @db.Uuid
+  bookingId String?         @db.Uuid
+  updatedAt DateTime        @updatedAt @db.Timestamptz(6)
+
+  event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  seat         Seat          @relation(fields: [seatId], references: [id])
+  lock         SeatLock?     @relation(fields: [lockId], references: [id])
+  booking      Booking?      @relation(fields: [bookingId], references: [id])
+  bookingSeats BookingSeat[]
+
+  @@unique([eventId, seatId])
+  @@index([eventId, status])
+  @@index([lockId])
+}
+
+enum SeatLockStatus {
+  ACTIVE
+  CONVERTED
+  RELEASED
+  EXPIRED
+}
+
+model SeatLock {
+  id             String         @id @default(uuid()) @db.Uuid
+  eventId        String         @db.Uuid
+  userId         String         @db.Uuid
+  status         SeatLockStatus @default(ACTIVE)
+  expiresAt      DateTime       @db.Timestamptz(6)
+  idempotencyKey String
+  createdAt      DateTime       @default(now()) @db.Timestamptz(6)
+  releasedAt     DateTime?      @db.Timestamptz(6)
+
+  event      Event       @relation(fields: [eventId], references: [id])
+  user       User        @relation(fields: [userId], references: [id])
+  eventSeats EventSeat[]
+  booking    Booking?
+
+  @@unique([userId, idempotencyKey])
+  @@index([status, expiresAt])
+}
+
+/* ============================== booking & payment ============================== */
+
+enum BookingStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  CANCELLED
+  EXPIRED
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+  /// Paid but could not be fulfilled (e.g. payment after hold expiry and seats gone) — refund required.
+  NEEDS_REVIEW
+}
+
+enum DiscountKind {
+  PERCENT
+  FLAT
+}
+
+model Discount {
+  id         String       @id @default(uuid()) @db.Uuid
+  code       String       @unique
+  kind       DiscountKind
+  /// Percent (1–100) or flat paise.
+  value      Int
+  maxUses    Int?
+  usedCount  Int          @default(0)
+  validFrom  DateTime     @db.Timestamptz(6)
+  validTo    DateTime     @db.Timestamptz(6)
+  eventId    String?      @db.Uuid
+  active     Boolean      @default(true)
+
+  event    Event?    @relation(fields: [eventId], references: [id])
+  bookings Booking[]
+}
+
+model Booking {
+  id             String        @id @default(uuid()) @db.Uuid
+  reference      String        @unique // human-friendly, e.g. STD-7K3Q-9XPA
+  userId         String        @db.Uuid
+  eventId        String        @db.Uuid
+  lockId         String?       @unique @db.Uuid
+  status         BookingStatus @default(PENDING_PAYMENT)
+  subtotalPaise  Int
+  discountPaise  Int           @default(0)
+  taxPaise       Int
+  totalPaise     Int
+  currency       String        @default("INR")
+  discountId     String?       @db.Uuid
+  idempotencyKey String
+  expiresAt      DateTime      @db.Timestamptz(6)
+  confirmedAt    DateTime?     @db.Timestamptz(6)
+  cancelledAt    DateTime?     @db.Timestamptz(6)
+  createdAt      DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt      DateTime      @updatedAt @db.Timestamptz(6)
+
+  user       User          @relation(fields: [userId], references: [id])
+  event      Event         @relation(fields: [eventId], references: [id])
+  lock       SeatLock?     @relation(fields: [lockId], references: [id])
+  discount   Discount?     @relation(fields: [discountId], references: [id])
+  seats      BookingSeat[]
+  eventSeats EventSeat[]
+  payments   Payment[]
+  tickets    Ticket[]
+  ledger     PaymentLedgerEntry[]
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, createdAt])
+  @@index([status, expiresAt])
+}
+
+model BookingSeat {
+  id          String       @id @default(uuid()) @db.Uuid
+  bookingId   String       @db.Uuid
+  eventSeatId String       @db.Uuid
+  category    SeatCategory
+  pricePaise  Int
+  taxPaise    Int
+
+  booking   Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  eventSeat EventSeat @relation(fields: [eventSeatId], references: [id])
+  ticket    Ticket?
+
+  @@unique([bookingId, eventSeatId])
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  CANCELLED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+model Payment {
+  id                String        @id @default(uuid()) @db.Uuid
+  bookingId         String        @db.Uuid
+  provider          String        @default("RAZORPAY")
+  providerOrderId   String        @unique
+  providerPaymentId String?       @unique
+  status            PaymentStatus @default(CREATED)
+  amountPaise       Int
+  currency          String        @default("INR")
+  method            String?
+  failureReason     String?
+  signatureVerified Boolean       @default(false)
+  testMode          Boolean       @default(true)
+  createdAt         DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @db.Timestamptz(6)
+
+  booking Booking              @relation(fields: [bookingId], references: [id])
+  ledger  PaymentLedgerEntry[]
+  refunds Refund[]
+
+  @@index([bookingId])
+  @@index([status, createdAt])
+}
+
+enum LedgerKind {
+  ORDER_CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  REFUND_REQUESTED
+  REFUNDED
+  RECONCILED
+}
+
+/// Append-only payment history.
+model PaymentLedgerEntry {
+  id          String     @id @default(uuid()) @db.Uuid
+  paymentId   String     @db.Uuid
+  bookingId   String     @db.Uuid
+  kind        LedgerKind
+  amountPaise Int
+  meta        Json?
+  createdAt   DateTime   @default(now()) @db.Timestamptz(6)
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+  booking Booking @relation(fields: [bookingId], references: [id])
+
+  @@index([paymentId, createdAt])
+}
+
+model PaymentWebhookEvent {
+  id              String    @id @default(uuid()) @db.Uuid
+  /// Gateway event id (x-razorpay-event-id) — unique, so duplicates are ignored.
+  providerEventId String    @unique
+  eventType       String
+  payload         Json
+  signatureValid  Boolean
+  receivedAt      DateTime  @default(now()) @db.Timestamptz(6)
+  processedAt     DateTime? @db.Timestamptz(6)
+  error           String?
+}
+
+enum RefundStatus {
+  REQUESTED
+  PROCESSING
+  PROCESSED
+  FAILED
+}
+
+model Refund {
+  id               String       @id @default(uuid()) @db.Uuid
+  paymentId        String       @db.Uuid
+  providerRefundId String?      @unique
+  amountPaise      Int
+  status           RefundStatus @default(REQUESTED)
+  reason           String
+  createdAt        DateTime     @default(now()) @db.Timestamptz(6)
+  processedAt      DateTime?    @db.Timestamptz(6)
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+}
+
+/* ============================== tickets ============================== */
+
+enum TicketStatus {
+  ISSUED
+  CANCELLED
+  REVOKED
+  REFUNDED
+  USED
+}
+
+model Ticket {
+  id            String       @id @default(uuid()) @db.Uuid
+  reference     String       @unique // e.g. TKT-…
+  bookingId     String       @db.Uuid
+  bookingSeatId String       @unique @db.Uuid
+  eventId       String       @db.Uuid
+  status        TicketStatus @default(ISSUED)
+  issuedAt      DateTime     @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime     @updatedAt @db.Timestamptz(6)
+
+  booking     Booking            @relation(fields: [bookingId], references: [id])
+  bookingSeat BookingSeat        @relation(fields: [bookingSeatId], references: [id])
+  event       Event              @relation(fields: [eventId], references: [id])
+  credentials TicketCredential[]
+  assignments GateAssignment[]
+  gateCreds   GateCredential[]
+  entryLogs   EntryLog[]
+  redemption  TicketRedemption?
+
+  @@index([bookingId])
+  @@index([eventId, status])
+}
+
+enum CredentialStatus {
+  ACTIVE
+  REVOKED
+  EXPIRED
+  USED
+}
+
+/// Booking-confirmation QR. Identifies the ticket; NEVER admits anyone at a gate.
+model TicketCredential {
+  id           String           @id @default(uuid()) @db.Uuid
+  ticketId     String           @db.Uuid
+  tokenHash    String           @unique // sha256 of the opaque token; the token itself is never stored
+  status       CredentialStatus @default(ACTIVE)
+  revokedAt    DateTime?        @db.Timestamptz(6)
+  revokeReason String?
+  createdAt    DateTime         @default(now()) @db.Timestamptz(6)
+
+  ticket Ticket @relation(fields: [ticketId], references: [id])
+
+  @@index([ticketId])
+}
+
+/* ============================== gates ============================== */
+
+enum GateStatus {
+  OPEN
+  CLOSED
+  DISABLED
+}
+
+model Gate {
+  id              String     @id @default(uuid()) @db.Uuid
+  stadiumId       String     @db.Uuid
+  code            String // E2
+  name            String
+  latitude        Float
+  longitude       Float
+  /// Entrance position in the stadium's local frame (metres).
+  entranceX       Float
+  entranceZ       Float
+  geofenceRadiusM Int        @default(60)
+  stepFree        Boolean    @default(true)
+  capacityPerHour Int        @default(3000)
+  status          GateStatus @default(OPEN)
+  createdAt       DateTime   @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime   @updatedAt @db.Timestamptz(6)
+
+  stadium     Stadium             @relation(fields: [stadiumId], references: [id])
+  sections    GateSectionAccess[]
+  routes      GateRoute[]
+  devices     GateDevice[]
+  assignments GateAssignment[]
+  credentials GateCredential[]
+  entryLogs   EntryLog[]
+  redemptions TicketRedemption[]
+  incidents   Incident[]
+  accessNodes AccessNode[]
+
+  @@unique([stadiumId, code])
+}
+
+/// Which stands/blocks a gate may admit to. A row with only standId covers the whole stand.
+model GateSectionAccess {
+  id      String  @id @default(uuid()) @db.Uuid
+  gateId  String  @db.Uuid
+  standId String? @db.Uuid
+  blockId String? @db.Uuid
+
+  gate  Gate   @relation(fields: [gateId], references: [id], onDelete: Cascade)
+  stand Stand? @relation(fields: [standId], references: [id], onDelete: Cascade)
+  block Block? @relation(fields: [blockId], references: [id], onDelete: Cascade)
+
+  @@index([gateId])
+}
+
+enum AccessNodeKind {
+  GATE
+  CONCOURSE
+  STAIR
+  LIFT
+  RAMP
+  VOMITORY
+}
+
+/// Node of the stadium access graph (per layout).
+model AccessNode {
+  id       String         @id @default(uuid()) @db.Uuid
+  layoutId String         @db.Uuid
+  code     String
+  kind     AccessNodeKind
+  label    String
+  x        Float
+  z        Float
+  level    Int            @default(0)
+  gateId   String?        @db.Uuid
+  blockId  String?        @db.Uuid
+
+  layout StadiumLayout @relation(fields: [layoutId], references: [id], onDelete: Cascade)
+  gate   Gate?         @relation(fields: [gateId], references: [id])
+  block  Block?        @relation(fields: [blockId], references: [id])
+  out    AccessEdge[]  @relation("EdgeFrom")
+  in     AccessEdge[]  @relation("EdgeTo")
+
+  @@unique([layoutId, code])
+}
+
+/// Walkable, bidirectional link in the access graph.
+model AccessEdge {
+  id        String  @id @default(uuid()) @db.Uuid
+  fromId    String  @db.Uuid
+  toId      String  @db.Uuid
+  distanceM Float
+  stepFree  Boolean @default(true)
+
+  from AccessNode @relation("EdgeFrom", fields: [fromId], references: [id], onDelete: Cascade)
+  to   AccessNode @relation("EdgeTo", fields: [toId], references: [id], onDelete: Cascade)
+
+  @@unique([fromId, toId])
+}
+
+/// Precomputed shortest route from a gate to a block (refreshed when the graph or gates change).
+model GateRoute {
+  id          String  @id @default(uuid()) @db.Uuid
+  gateId      String  @db.Uuid
+  blockId     String  @db.Uuid
+  distanceM   Float
+  walkSeconds Int
+  stepFree    Boolean
+  /// Ordered node labels, e.g. ["Gate E2", "East Concourse", "Block E03-L"].
+  path        Json
+
+  gate  Gate  @relation(fields: [gateId], references: [id], onDelete: Cascade)
+  block Block @relation(fields: [blockId], references: [id], onDelete: Cascade)
+
+  @@unique([gateId, blockId])
+}
+
+model GateAssignment {
+  id           String   @id @default(uuid()) @db.Uuid
+  ticketId     String   @db.Uuid
+  eventId      String   @db.Uuid
+  gateId       String   @db.Uuid
+  distanceM    Float
+  walkSeconds  Int
+  route        Json
+  reason       String // AUTO_NEAREST | ADMIN_REASSIGN | …
+  active       Boolean  @default(true)
+  assignedById String?  @db.Uuid
+  createdAt    DateTime @default(now()) @db.Timestamptz(6)
+
+  ticket      Ticket           @relation(fields: [ticketId], references: [id])
+  event       Event            @relation(fields: [eventId], references: [id])
+  gate        Gate             @relation(fields: [gateId], references: [id])
+  assignedBy  User?            @relation("AssignedBy", fields: [assignedById], references: [id])
+  credentials GateCredential[]
+
+  @@index([ticketId])
+  @@index([eventId, gateId])
+}
+
+/// Gate-entry QR: the ONLY credential that can admit. Bound to ticket, event, gate and entry window.
+model GateCredential {
+  id           String           @id @default(uuid()) @db.Uuid
+  ticketId     String           @db.Uuid
+  assignmentId String           @db.Uuid
+  eventId      String           @db.Uuid
+  gateId       String           @db.Uuid
+  tokenHash    String           @unique
+  status       CredentialStatus @default(ACTIVE)
+  entryOpensAt DateTime         @db.Timestamptz(6)
+  entryClosesAt DateTime        @db.Timestamptz(6)
+  expiresAt    DateTime         @db.Timestamptz(6)
+  revokedAt    DateTime?        @db.Timestamptz(6)
+  revokeReason String?
+  usedAt       DateTime?        @db.Timestamptz(6)
+  createdAt    DateTime         @default(now()) @db.Timestamptz(6)
+
+  ticket     Ticket         @relation(fields: [ticketId], references: [id])
+  assignment GateAssignment @relation(fields: [assignmentId], references: [id])
+  event      Event          @relation(fields: [eventId], references: [id])
+  gate       Gate           @relation(fields: [gateId], references: [id])
+  entryLogs  EntryLog[]
+
+  @@index([ticketId])
+}
+
+enum DeviceStatus {
+  ACTIVE
+  SUSPENDED
+  RETIRED
+}
+
+model GateDevice {
+  id             String       @id @default(uuid()) @db.Uuid
+  deviceCode     String       @unique
+  name           String
+  gateId         String       @db.Uuid
+  secretHash     String
+  status         DeviceStatus @default(ACTIVE)
+  lastSeenAt     DateTime?    @db.Timestamptz(6)
+  lastLatitude   Float?
+  lastLongitude  Float?
+  registeredById String?      @db.Uuid
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+
+  gate         Gate       @relation(fields: [gateId], references: [id])
+  registeredBy User?      @relation("DeviceRegisteredBy", fields: [registeredById], references: [id])
+  entryLogs    EntryLog[]
+  incidents    Incident[]
+}
+
+enum EntryResult {
+  GRANTED
+  DENIED
+}
+
+model EntryLog {
+  id             String      @id @default(uuid()) @db.Uuid
+  eventId        String?     @db.Uuid
+  ticketId       String?     @db.Uuid
+  credentialId   String?     @db.Uuid
+  gateId         String      @db.Uuid
+  deviceId       String?     @db.Uuid
+  staffId        String?     @db.Uuid
+  result         EntryResult
+  /// Machine-readable reason code (INVALID_QR, WRONG_GATE, …); null when granted.
+  reason         String?
+  latitude       Float?
+  longitude      Float?
+  accuracyM      Float?
+  distanceM      Float?
+  idempotencyKey String?
+  scannedAt      DateTime    @default(now()) @db.Timestamptz(6)
+
+  event      Event?            @relation(fields: [eventId], references: [id])
+  ticket     Ticket?           @relation(fields: [ticketId], references: [id])
+  credential GateCredential?   @relation(fields: [credentialId], references: [id])
+  gate       Gate              @relation(fields: [gateId], references: [id])
+  device     GateDevice?       @relation(fields: [deviceId], references: [id])
+  staff      User?             @relation("EntryStaff", fields: [staffId], references: [id])
+  redemption TicketRedemption?
+
+  @@unique([deviceId, idempotencyKey])
+  @@index([gateId, scannedAt])
+  @@index([eventId, result])
+}
+
+/// Exactly one successful redemption per ticket — the unique ticketId makes double entry impossible.
+model TicketRedemption {
+  id         String   @id @default(uuid()) @db.Uuid
+  ticketId   String   @unique @db.Uuid
+  entryLogId String   @unique @db.Uuid
+  gateId     String   @db.Uuid
+  redeemedAt DateTime @default(now()) @db.Timestamptz(6)
+
+  ticket   Ticket   @relation(fields: [ticketId], references: [id])
+  entryLog EntryLog @relation(fields: [entryLogId], references: [id])
+  gate     Gate     @relation(fields: [gateId], references: [id])
+}
+
+model Incident {
+  id        String   @id @default(uuid()) @db.Uuid
+  gateId    String   @db.Uuid
+  deviceId  String?  @db.Uuid
+  staffId   String   @db.Uuid
+  kind      String
+  note      String
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+
+  gate   Gate        @relation(fields: [gateId], references: [id])
+  device GateDevice? @relation(fields: [deviceId], references: [id])
+  staff  User        @relation(fields: [staffId], references: [id])
+}
+
+/* ============================== platform ============================== */
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model Notification {
+  id         String             @id @default(uuid()) @db.Uuid
+  userId     String             @db.Uuid
+  channel    String             @default("EMAIL")
+  template   String
+  payload    Json
+  status     NotificationStatus @default(PENDING)
+  providerId String?
+  error      String?
+  createdAt  DateTime           @default(now()) @db.Timestamptz(6)
+  sentAt     DateTime?          @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, createdAt])
+}
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  DONE
+  FAILED
+}
+
+/// Transactional outbox: written in the same transaction as the state change, processed with retries.
+model OutboxEvent {
+  id            String       @id @default(uuid()) @db.Uuid
+  topic         String
+  aggregateId   String
+  payload       Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  nextAttemptAt DateTime     @default(now()) @db.Timestamptz(6)
+  lastError     String?
+  createdAt     DateTime     @default(now()) @db.Timestamptz(6)
+  processedAt   DateTime?    @db.Timestamptz(6)
+
+  @@index([status, nextAttemptAt])
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  actorId    String?  @db.Uuid
+  action     String
+  entityType String
+  entityId   String
+  before     Json?
+  after      Json?
+  ip         String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  actor User? @relation(fields: [actorId], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+}

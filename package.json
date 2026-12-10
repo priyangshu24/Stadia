@@ -1,0 +1,27 @@
+{
+  "name": "stadia",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev -w @stadia/web",
+    "dev:admin": "npm run dev -w @stadia/admin",
+    "build": "npm run build -w @stadia/web && npm run build -w @stadia/admin && npm run build -w @stadia/scanner",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "db:start": "npm run db:start -w @stadia/database",
+    "db:migrate": "npm run migrate:deploy -w @stadia/database",
+    "seed": "tsx --env-file-if-exists=apps/api/.env scripts/seed-demo-data.ts",
+    "dev:api": "npm run dev -w @stadia/api",
+    "dev:scanner": "npm run dev -w @stadia/scanner"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  }
+}
