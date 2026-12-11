@@ -16,7 +16,9 @@
     "db:migrate": "npm run migrate:deploy -w @stadia/database",
     "seed": "tsx --env-file-if-exists=apps/api/.env scripts/seed-demo-data.ts",
     "dev:api": "npm run dev -w @stadia/api",
-    "dev:scanner": "npm run dev -w @stadia/scanner"
+    "dev:scanner": "npm run dev -w @stadia/scanner",
+    "render:build": "npm run generate -w @stadia/database && npm run db:migrate && tsx scripts/seed-demo-data.ts",
+    "render:start": "cd apps/api && tsx src/server.ts"
   },
   "engines": {
     "node": ">=22"
