@@ -41,6 +41,8 @@ export interface Stadia3DProps {
   light?: Light;
   showRoof?: boolean;
   roofClosed?: boolean;
+  /** Showcase mode: slow turntable speed (0/undefined = off). */
+  autoRotate?: number;
   previewSeat?: number | null;
   previewRect?: { x: number; y: number; w: number; h: number } | null;
   onHover?: (seat: number | null, clientX: number, clientY: number) => void;
@@ -86,6 +88,7 @@ export default function Stadia3DView(p: Stadia3DProps) {
   useEffect(() => { eng.current?.setInset(p.inset); }, [p.inset?.left, p.inset?.right]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { eng.current?.setPreview(p.previewSeat ?? null, p.previewRect ?? null); }, [p.previewSeat, p.previewRect?.x, p.previewRect?.y, p.previewRect?.w, p.previewRect?.h]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (p.command) eng.current?.command(p.command); }, [p.command]);
+  useEffect(() => { eng.current?.setAutoRotate(p.autoRotate ?? 0); }, [p.autoRotate, p.venue]);
 
   return <div ref={host} className={p.className} aria-label="Interactive 3D stadium" role="application" />;
 }

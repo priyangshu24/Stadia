@@ -27,18 +27,18 @@ function patternEls(p: Pattern, c2: string) {
   }
 }
 
-export function TeamCrest({ team, size = "md" }: { team: TeamDto; size?: "md" | "lg" }) {
+export function TeamCrest({ team, size = "md" }: { team: TeamDto; size?: "sm" | "md" | "lg" }) {
   // Official crest, when one has been supplied with permission (see apps/web/public/crests/README.md).
   if (team.logoUrl) {
     // eslint-disable-next-line @next/next/no-img-element
-    return <img src={team.logoUrl} alt={`${team.name} crest`} className={cn("shrink-0 object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]", size === "lg" ? "h-20 w-20" : "h-12 w-12")} />;
+    return <img src={team.logoUrl} alt={`${team.name} crest`} className={cn("shrink-0 object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]", size === "lg" ? "h-20 w-20" : size === "sm" ? "h-8 w-8" : "h-12 w-12")} />;
   }
   const c1 = team.primaryColor, c2 = SECOND[team.code] ?? "#0b0f14";
   const pattern = PATTERNS[hash(team.code) % PATTERNS.length]!;
   const id = `crest-${team.code}`;
   const mono = team.code.slice(0, 3);
   return (
-    <svg viewBox="0 0 64 70" className={cn("shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]", size === "lg" ? "h-20 w-[73px]" : "h-12 w-11")} role="img" aria-label={`${team.name} badge (unofficial)`}>
+    <svg viewBox="0 0 64 70" className={cn("shrink-0 drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]", size === "lg" ? "h-20 w-[73px]" : size === "sm" ? "h-8 w-[29px]" : "h-12 w-11")} role="img" aria-label={`${team.name} badge (unofficial)`}>
       <defs><clipPath id={id}><path d={SHIELD} /></clipPath></defs>
       <g clipPath={`url(#${id})`}>
         <rect width="64" height="70" fill={c1} />

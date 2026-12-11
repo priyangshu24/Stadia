@@ -760,6 +760,8 @@ export function createEngine(container, cb) {
     setRoofClosed(v) { setRt(v); },
     setInset(inset) { app.inset = inset || null; resize(); },
     setSurroundings(c) { setSurroundings(c); },
+    /** Slow turntable for non-interactive showcases (degrees/sec-ish; 0 = off). */
+    setAutoRotate(v) { O.autoRotate = !!v; O.autoRotateSpeed = v || 0; need = true; },
     setPreview(seat, rect) { app.preview = seat; app.previewRect = rect; need = true; },
     command(cmd) {
       if (!d || !cmd) return;

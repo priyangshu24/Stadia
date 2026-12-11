@@ -171,3 +171,43 @@ export async function getLock(db: Db, user: { id: string }, lockId: string) {
 }
 export type LockDto = Awaited<ReturnType<typeof getLock>>;
 export { releaseLockTx };
+
+export interface AutoLockInput { eventId: string; blockCode: string; category: string; quantity: number; idempotencyKey: string }
+
+/** Picks `n` seats from candidates (sorted by row, seat): adjacent in one row if possible, else same row, else nearest rows. */
+export function pickBestSeats(c: { code: string; row: number; seat: number }[], n: number): string[] | null {
+  if (c.length < n) return null;
+  const rows = new Map<number, { code: string; seat: number }[]>();
+  for (const s of c) (rows.get(s.row) ?? rows.set(s.row, []).get(s.row)!).push(s);
+  for (const list of rows.values()) list.sort((a, b) => a.seat - b.seat);
+  for (const list of rows.values()) {
+    for (let i = 0; i + n <= list.length; i++) if (list[i + n - 1]!.seat - list[i]!.seat === n - 1) return list.slice(i, i + n).map((s) => s.code);
+  }
+  for (const list of rows.values()) if (list.length >= n) return list.slice(0, n).map((s) => s.code);
+  return c.slice(0, n).map((s) => s.code);
+}
+
+/**
+ * "Best available" hold for 2D booking: the customer chooses a section (block), ticket class and
+ * quantity; the server picks adjacent free seats and holds them through the same atomic createLock.
+ * If another fan takes a picked seat in the meantime, it re-picks (up to 3 attempts).
+ */
+export async function autoLock(db: Db, user: { id: string }, input: AutoLockInput) {
+  const prior = await db.seatLock.findUnique({ where: { userId_idempotencyKey: { userId: user.id, idempotencyKey: input.idempotencyKey } } });
+  if (prior) return { lock: await getLock(db, user, prior.id), changes: [] as InventoryChange[] };
+  const e = await findEvent(db, input.eventId);
+  if (input.quantity > e.maxSeatsPerBooking) throw new ApiError("VALIDATION", `You can hold up to ${e.maxSeatsPerBooking} seats per booking`);
+  for (let attempt = 0; ; attempt++) {
+    const cands = await db.$queryRaw<{ code: string; row: number; seat: number }[]>`
+      SELECT s.code, r."rowNumber" AS row, s."seatNumber" AS seat
+      FROM "EventSeat" es JOIN "Seat" s ON s.id = es."seatId" JOIN "SeatingRow" r ON r.id = s."rowId" JOIN "Block" b ON b.id = s."blockId"
+      LEFT JOIN "SeatLock" l ON l.id = es."lockId"
+      WHERE es."eventId" = ${e.id}::uuid AND b.code = ${input.blockCode} AND s.category::text = ${input.category} AND s.accessible = false
+        AND (es.status = 'AVAILABLE' OR (es.status = 'LOCKED' AND l."expiresAt" < now()))
+      ORDER BY r."rowNumber", s."seatNumber"`;
+    const codes = pickBestSeats(cands, input.quantity);
+    if (!codes) throw new ApiError("CONFLICT", cands.length ? `Only ${cands.length} seat${cands.length === 1 ? "" : "s"} left in this section for that ticket class` : "No seats left in this section for that ticket class", { available: cands.length });
+    try { return await createLock(db, user, { eventId: e.id, seatCodes: codes, idempotencyKey: input.idempotencyKey }); }
+    catch (err) { if (err instanceof ApiError && err.code === "CONFLICT" && attempt < 2 && /just taken/.test(err.message)) continue; throw err; }
+  }
+}

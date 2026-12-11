@@ -147,6 +147,8 @@ export interface SeedOptions {
   users?: { password: string; hash: (pw: string) => Promise<string> };
   /** Create seat inventory only for these event codes (tests). Default: every demo event. */
   inventoryFor?: string[];
+  /** Seed only these real fixtures (tests: generating every stadium's seats is slow). Default: all. */
+  fixtures?: string[];
 }
 
 export async function seedDemoData(db: Db, opts: SeedOptions = {}) {
@@ -207,12 +209,14 @@ export async function seedDemoData(db: Db, opts: SeedOptions = {}) {
   await db.discount.upsert({ where: { code: "DEMO10" }, update: {}, create: { code: "DEMO10", kind: "PERCENT", value: 10, validFrom: ist("2026-12-01T00:00"), validTo: ist("2027-03-31T23:59") } });
 
   const featured = await seedFeaturedFixture(db, opts);
+  const venueTag = new Map<string, string>();
+  for (const [tag, v] of Object.entries(V)) { const st = await db.stadium.findUnique({ where: { code: v.code }, select: { id: true } }); if (st) venueTag.set(st.id, tag); }
 
   let users = 0;
   if (opts.users) {
     // Dev-only scanner devices, one per gate.
     for (const g of [...gates, ...featured.gates]) {
-      const deviceCode = g.stadiumId === stadium.id ? `DEV-${g.code}-01` : `DEV-OT-${g.code}-01`;
+      const deviceCode = g.stadiumId === stadium.id ? `DEV-${g.code}-01` : `DEV-${venueTag.get(g.stadiumId) ?? "X"}-${g.code}-01`;
       await db.gateDevice.upsert({ where: { deviceCode }, update: { gateId: g.id }, create: { deviceCode, name: `${g.name} scanner (demo)`, gateId: g.id, secretHash: deviceSecretHash(DEMO_DEVICE_SECRET) } });
     }
     for (const u of DEMO_USERS) {
@@ -222,25 +226,44 @@ export async function seedDemoData(db: Db, opts: SeedOptions = {}) {
       users++;
     }
   }
-  return { stadium: stadium.code, teams: teams.size, events: DEMO_EVENTS.length + 1, usersCreated: users };
+  return { stadium: stadium.code, teams: teams.size, events: DEMO_EVENTS.length + REAL_FIXTURES.filter((f) => !opts.fixtures || opts.fixtures.includes(f.code)).length, usersCreated: users };
 }
 
 /**
- * One real UEFA Champions League fixture, for demonstration only:
- * 2026/27 league phase, Matchday 7 — Manchester United v Bayern München, Wed 20 Jan 2027, 21:00 CET
- * (source: uefa.com "2026/27 Champions League: All the league phase fixtures", dated 9 Dec 2026; the page
- * gives 21:00 CET as the default kick-off and no venue — Old Trafford is United's home ground).
- * Played at the UNOFFICIAL approximate Old Trafford model. Not affiliated with UEFA or either club; no real
- * tickets are sold (test mode). No club crests or UEFA marks are used.
+ * Real UEFA Champions League fixtures, for demonstration only: 2026/27 league phase, Matchdays 7 and 8
+ * (source: uefa.com "2026/27 Champions League: All the league phase fixtures", dated 9 Dec 2026 — default
+ * kick-off 21:00 CET; the page names no venues, each is the home club's ground). Only fixtures whose home
+ * stadium has an (unofficial, approximate) STADIA model are included. Not affiliated with UEFA or any club;
+ * no real tickets are sold (test mode).
  */
-export const FEATURED_FIXTURE = {
-  code: "UCL-2627-MD7-MUN-FCB",
-  stadium: { code: "OLD-TRAFFORD-APPROX", name: "Old Trafford (approx. model)", city: "Manchester", country: "England", timezone: "Europe/London", latitude: 53.4631, longitude: -2.2913 },
-  home: { code: "MUN", name: "Manchester United", shortName: "MUN", sport: "FOOTBALL" as Sport, primaryColor: "#da291c" },
-  away: { code: "FCB", name: "Bayern München", shortName: "FCB", sport: "FOOTBALL" as Sport, primaryColor: "#dc052d" },
-  startsAt: new Date("2027-01-20T20:00:00Z"), // 21:00 CET = 20:00 GMT
-  source: "https://www.uefa.com/uefachampionsleague/news/02a8-2174c9e9019d-f909a77bd77a-1000--2026-27-champions-league-all-the-league-phase-fixtures-a/",
+const UEFA_SOURCE = "https://www.uefa.com/uefachampionsleague/news/02a8-2174c9e9019d-f909a77bd77a-1000--2026-27-champions-league-all-the-league-phase-fixtures-a/";
+const V = {
+  OT: { code: "OLD-TRAFFORD-APPROX", name: "Old Trafford (approx. model)", city: "Manchester", country: "England", timezone: "Europe/London", latitude: 53.4631, longitude: -2.2913, engine: "old-trafford" },
+  BER: { code: "BERNABEU-APPROX", name: "Santiago Bernabéu (approx. model)", city: "Madrid", country: "Spain", timezone: "Europe/Madrid", latitude: 40.4531, longitude: -3.6883, engine: "bernabeu" },
+  SS: { code: "SAN-SIRO-APPROX", name: "San Siro (approx. model)", city: "Milan", country: "Italy", timezone: "Europe/Rome", latitude: 45.4781, longitude: 9.124, engine: "san-siro" },
+  SIP: { code: "SIGNAL-IDUNA-APPROX", name: "Signal Iduna Park (approx. model)", city: "Dortmund", country: "Germany", timezone: "Europe/Berlin", latitude: 51.4926, longitude: 7.4519, engine: "signal-iduna-park" },
+  ALZ: { code: "ALLIANZ-ARENA-APPROX", name: "Allianz Arena (approx. model)", city: "Munich", country: "Germany", timezone: "Europe/Berlin", latitude: 48.2188, longitude: 11.6247, engine: "allianz-arena" },
+  CN: { code: "CAMP-NOU-APPROX", name: "Camp Nou (approx. model)", city: "Barcelona", country: "Spain", timezone: "Europe/Madrid", latitude: 41.3809, longitude: 2.1228, engine: "camp-nou" },
+  ANF: { code: "ANFIELD-APPROX", name: "Anfield (approx. model)", city: "Liverpool", country: "England", timezone: "Europe/London", latitude: 53.4308, longitude: -2.9608, engine: "anfield" },
 };
+const T = (code: string, name: string, primaryColor: string) => ({ code, name, shortName: code, sport: "FOOTBALL" as Sport, primaryColor });
+const CLUB = {
+  MUN: T("MUN", "Manchester United", "#da291c"), FCB: T("FCB", "Bayern München", "#dc052d"), RMA: T("RMA", "Real Madrid", "#f5f5f5"), LSK: T("LSK", "LASK", "#111111"),
+  INT: T("INT", "Inter", "#0068a8"), LIV: T("LIV", "Liverpool", "#c8102e"), BVB: T("BVB", "Borussia Dortmund", "#fde100"), AEK: T("AEK", "AEK Athens", "#f7d117"),
+  BET: T("BET", "Real Betis", "#0bb363"), BAR: T("BAR", "Barcelona", "#a50044"), COM: T("COM", "Como", "#1f4e9c"), RCL: T("RCL", "Lens", "#ffd200"),
+};
+/** 21:00 CET = 20:00 UTC. */
+export const REAL_FIXTURES = [
+  { code: "UCL-2627-MD7-RMA-LSK", matchday: 7, date: "2027-01-19", venue: V.BER, home: CLUB.RMA, away: CLUB.LSK },
+  { code: "UCL-2627-MD7-INT-LIV", matchday: 7, date: "2027-01-19", venue: V.SS, home: CLUB.INT, away: CLUB.LIV },
+  { code: "UCL-2627-MD7-MUN-FCB", matchday: 7, date: "2027-01-20", venue: V.OT, home: CLUB.MUN, away: CLUB.FCB },
+  { code: "UCL-2627-MD8-BVB-AEK", matchday: 8, date: "2027-01-27", venue: V.SIP, home: CLUB.BVB, away: CLUB.AEK },
+  { code: "UCL-2627-MD8-FCB-BET", matchday: 8, date: "2027-01-27", venue: V.ALZ, home: CLUB.FCB, away: CLUB.BET },
+  { code: "UCL-2627-MD8-BAR-COM", matchday: 8, date: "2027-01-27", venue: V.CN, home: CLUB.BAR, away: CLUB.COM },
+  { code: "UCL-2627-MD8-LIV-RCL", matchday: 8, date: "2027-01-27", venue: V.ANF, home: CLUB.LIV, away: CLUB.RCL },
+];
+/** Kept for callers that feature one match. */
+export const FEATURED_FIXTURE = { code: "UCL-2627-MD7-MUN-FCB", source: UEFA_SOURCE };
 
 /**
  * Official crests are linked only if their files were placed in apps/web/public/crests/<CODE>.(svg|png|webp)
@@ -253,30 +276,35 @@ function crestFor(code: string) {
 }
 
 async function seedFeaturedFixture(db: Db, opts: SeedOptions) {
-  const f = FEATURED_FIXTURE;
-  const stadium = await db.stadium.upsert({ where: { code: f.stadium.code }, update: { ...f.stadium, isDemo: true }, create: { ...f.stadium, isDemo: true } });
-  const layout = await seedLayout(db, stadium.id, 1, "FOOTBALL", "old-trafford");
-  const gates = await seedGates(db, stadium);
-  await seedAccess(db, layout.id, gates);
-  const home = await db.team.upsert({ where: { code: f.home.code }, update: { ...f.home, isDemo: false, logoUrl: crestFor(f.home.code) }, create: { ...f.home, isDemo: false, logoUrl: crestFor(f.home.code) } });
-  const away = await db.team.upsert({ where: { code: f.away.code }, update: { ...f.away, isDemo: false, logoUrl: crestFor(f.away.code) }, create: { ...f.away, isDemo: false, logoUrl: crestFor(f.away.code) } });
-  const startsAt = f.startsAt;
-  const data = {
-    title: `${f.home.name} vs ${f.away.name}`, sport: "FOOTBALL" as Sport, homeTeamId: home.id, awayTeamId: away.id,
-    stadiumId: stadium.id, layoutId: layout.id, startsAt, timezone: f.stadium.timezone,
-    salesOpenAt: new Date("2026-12-01T00:00:00Z"), salesCloseAt: startsAt,
-    gatesOpenAt: new Date(startsAt.getTime() - 2 * H), lastEntryAt: startsAt, gatesCloseAt: new Date(startsAt.getTime() + 3 * H),
-    lockMinutes: 8, maxSeatsPerBooking: 6, status: "ON_SALE" as const, isDemo: true,
-    description: "UEFA Champions League 2026/27 · League phase · Matchday 7 (fixture as published on uefa.com). DEMO ONLY: played on an unofficial, approximate model of Old Trafford; STADIA is not affiliated with UEFA, Manchester United or FC Bayern München, and no real tickets are sold.",
-    cancellationPolicy: { refundableUntilHours: 48, refundPercent: 90, note: "Demo policy (test mode)." },
-  };
-  const ev = await db.event.upsert({ where: { code: f.code }, update: data, create: { code: f.code, ...data } });
-  for (const [category, pricePaise] of Object.entries(DEMO_PRICES) as [SeatCategory, number][]) {
-    if (!layout.categories.has(category)) continue;
-    await db.eventPricing.upsert({ where: { eventId_category: { eventId: ev.id, category } }, update: { pricePaise }, create: { eventId: ev.id, category, pricePaise } });
+  const gatesOut: { id: string; code: string; stadiumId: string; name: string }[] = [];
+  for (const f of REAL_FIXTURES) {
+    if (opts.fixtures && !opts.fixtures.includes(f.code)) continue;
+    const { engine, ...sv } = f.venue;
+    const stadium = await db.stadium.upsert({ where: { code: sv.code }, update: { ...sv, isDemo: true }, create: { ...sv, isDemo: true } });
+    const layout = await seedLayout(db, stadium.id, 1, "FOOTBALL", engine);
+    const gates = await seedGates(db, stadium);
+    await seedAccess(db, layout.id, gates);
+    gatesOut.push(...gates);
+    const team = async (t: typeof f.home) => db.team.upsert({ where: { code: t.code }, update: { ...t, isDemo: false, logoUrl: crestFor(t.code) }, create: { ...t, isDemo: false, logoUrl: crestFor(t.code) } });
+    const home = await team(f.home), away = await team(f.away);
+    const startsAt = new Date(`${f.date}T20:00:00Z`);
+    const data = {
+      title: `${f.home.name} vs ${f.away.name}`, sport: "FOOTBALL" as Sport, homeTeamId: home.id, awayTeamId: away.id,
+      stadiumId: stadium.id, layoutId: layout.id, startsAt, timezone: sv.timezone,
+      salesOpenAt: new Date("2026-12-01T00:00:00Z"), salesCloseAt: startsAt,
+      gatesOpenAt: new Date(startsAt.getTime() - 2 * H), lastEntryAt: startsAt, gatesCloseAt: new Date(startsAt.getTime() + 3 * H),
+      lockMinutes: 8, maxSeatsPerBooking: 6, status: "ON_SALE" as const, isDemo: true,
+      description: `UEFA Champions League 2026/27 · League phase · Matchday ${f.matchday} (fixture as published on uefa.com). DEMO ONLY: played on an unofficial, approximate model of the stadium; STADIA is not affiliated with UEFA or either club, and no real tickets are sold.`,
+      cancellationPolicy: { refundableUntilHours: 48, refundPercent: 90, note: "Demo policy (test mode)." },
+    };
+    const ev = await db.event.upsert({ where: { code: f.code }, update: data, create: { code: f.code, ...data } });
+    for (const [category, pricePaise] of Object.entries(DEMO_PRICES) as [SeatCategory, number][]) {
+      if (!layout.categories.has(category)) continue;
+      await db.eventPricing.upsert({ where: { eventId_category: { eventId: ev.id, category } }, update: { pricePaise }, create: { eventId: ev.id, category, pricePaise } });
+    }
+    if ((!opts.inventoryFor || opts.inventoryFor.includes(f.code)) && (await db.eventSeat.count({ where: { eventId: ev.id } })) === 0) {
+      await db.$executeRaw`INSERT INTO "EventSeat" (id, "eventId", "seatId", status, version, "updatedAt") SELECT gen_random_uuid(), ${ev.id}::uuid, s.id, 'AVAILABLE', 0, now() FROM "Seat" s WHERE s."layoutId" = ${layout.id}::uuid`;
+    }
   }
-  if ((!opts.inventoryFor || opts.inventoryFor.includes(f.code)) && (await db.eventSeat.count({ where: { eventId: ev.id } })) === 0) {
-    await db.$executeRaw`INSERT INTO "EventSeat" (id, "eventId", "seatId", status, version, "updatedAt") SELECT gen_random_uuid(), ${ev.id}::uuid, s.id, 'AVAILABLE', 0, now() FROM "Seat" s WHERE s."layoutId" = ${layout.id}::uuid`;
-  }
-  return { event: ev, gates };
+  return { gates: gatesOut };
 }

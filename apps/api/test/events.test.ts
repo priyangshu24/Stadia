@@ -65,7 +65,8 @@ describe("events (mandatory test 2: browse demo matches)", () => {
   });
 
   it("seeding again is idempotent (no duplicates; restores configured values)", async () => {
-    await seedDemoData(db); await seedDemoData(db);
+    const only = { fixtures: ["UCL-2627-MD7-MUN-FCB"] }; // other stadiums take minutes to generate
+    await seedDemoData(db, only); await seedDemoData(db, only);
     expect(await db.event.count()).toBe(7);
     expect(await db.team.count()).toBe(14);
     expect(await db.eventPricing.count({ where: { event: { code: { startsWith: "DEMO-" } } } })).toBe(33); // 3 football × 6 + 3 cricket × 5 (no hospitality tier)

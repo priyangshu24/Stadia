@@ -108,6 +108,30 @@ describe("inventory and holds (mandatory 4–7)", () => {
   });
 });
 
+describe("2D booking: best available seats in a section", () => {
+  it("holds adjacent seats of the chosen class in the chosen block, and reports shortage", async () => {
+    const a = await newCustomer(200);
+    const blk = L.blocks.find((b) => b.sectionCode === "S" && b.tierCode === "U")!;
+    const res = await a.post("/api/v1/seat-locks/auto").set("Origin", ORIGIN).send({ eventId, blockCode: blk.code, category: "UPPER", quantity: 4, idempotencyKey: k() });
+    expect(res.status, JSON.stringify(res.body) + " block " + blk.code).toBe(201);
+    const seats = res.body.lock.seats as { block: string; row: number; seat: number; category: string }[];
+    expect(seats).toHaveLength(4);
+    expect(new Set(seats.map((s) => s.block))).toEqual(new Set([blk.code]));
+    expect(new Set(seats.map((s) => s.row)).size).toBe(1);
+    const nums = seats.map((s) => s.seat).sort((x, y) => x - y);
+    expect(nums[3]! - nums[0]!).toBe(3); // adjacent
+    expect(seats.every((s) => s.category === "UPPER")).toBe(true);
+    // Two fans asking at once get different seats.
+    const [b, c] = await Promise.all([newCustomer(201), newCustomer(202)]);
+    const [r1, r2] = await Promise.all([b, c].map((x) => x.post("/api/v1/seat-locks/auto").set("Origin", ORIGIN).send({ eventId, blockCode: blk.code, category: "UPPER", quantity: 2, idempotencyKey: k() })));
+    expect([r1!.status, r2!.status]).toEqual([201, 201]);
+    const codes = [...r1!.body.lock.seats, ...r2!.body.lock.seats].map((s: { code: string }) => s.code);
+    expect(new Set(codes).size).toBe(4);
+    const none = await a.post("/api/v1/seat-locks/auto").set("Origin", ORIGIN).send({ eventId, blockCode: blk.code, category: "VIP", quantity: 1, idempotencyKey: k() });
+    expect(none.status).toBe(409);
+  });
+});
+
 describe("checkout and pricing", () => {
   it("prices from the database with GST and the DEMO10 discount; totals add up", async () => {
     const codes = [...pick(2000, 1, "GENERAL"), ...pick(2000, 1, "LOWER")];

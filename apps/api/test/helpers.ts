@@ -21,7 +21,7 @@ export async function resetDb(db: Db, withUsers = true, inventoryFor = [FB_EVENT
   const rows = await db.$queryRaw<{ tablename: string }[]>`SELECT tablename FROM pg_tables WHERE schemaname = 'public'`;
   const wipe = rows.map((r) => r.tablename).filter((t) => !STATIC.has(t));
   await db.$executeRawUnsafe(`TRUNCATE ${wipe.map((t) => `"${t}"`).join(", ")} RESTART IDENTITY CASCADE`);
-  await seedDemoData(db, { ...(withUsers ? { users: { password: DEMO_PASSWORD, hash: hashPassword } } : {}), inventoryFor });
+  await seedDemoData(db, { ...(withUsers ? { users: { password: DEMO_PASSWORD, hash: hashPassword } } : {}), inventoryFor, fixtures: ["UCL-2627-MD7-MUN-FCB"] });
 }
 
 export function setup(opts: AppOptions = {}, extraConfig: Record<string, string> = {}) {

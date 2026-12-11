@@ -17,7 +17,7 @@ export function IlluStadium({ className }: { className?: string }) {
       <rect x="76" y="60" width="88" height="40" rx="4" fill="rgba(43,240,127,0.18)" stroke={G} transform="skewX(-12) translate(17 0)" />
       <line x1="120" y1="60" x2="116" y2="100" stroke={G} strokeOpacity="0.7" />
       <circle cx="118" cy="80" r="7" fill="none" stroke={G} strokeOpacity="0.7" />
-      <path d="M190 30 q14 -8 24 4" fill="none" stroke={M} strokeDasharray="2 3" />
+      <path className="anim-dash" d="M190 30 q14 -8 24 4" fill="none" stroke={M} strokeDasharray="2 3" />
       <path d="M210 26 l6 8 -10 1z" fill={M} />
     </svg>
   );
@@ -33,7 +33,7 @@ export function IlluView({ className }: { className?: string }) {
       <path d="M80 62 L72 80 L168 80 L160 62" fill="none" stroke={G} strokeOpacity="0.4" />
       {[0, 1, 2, 3].map((r) => <path key={r} d={`M${2 + r * 6} ${40 - r * 9} L${238 - r * 6} ${40 - r * 9}`} stroke={L} strokeWidth="5" strokeLinecap="round" />)}
       <circle cx="120" cy="22" r="5" fill={B} />
-      <path d="M120 27 L84 120 M120 27 L156 120" stroke={B} strokeDasharray="3 3" />
+      <path className="anim-dash" d="M120 27 L84 120 M120 27 L156 120" stroke={B} strokeDasharray="3 3" />
       <rect x="150" y="8" width="70" height="20" rx="4" fill="rgba(61,169,255,0.15)" stroke={B} />
       <text x="185" y="22" textAnchor="middle" fontSize="9" fill={B} fontFamily="ui-monospace,monospace">19° · 17 m</text>
     </svg>
@@ -51,7 +51,7 @@ export function IlluSeats({ className }: { className?: string }) {
         const x = 18 + c * 17 + (r % 2) * 3, y = 18 + r * 19, s = state(r, c);
         return <rect key={`${r}-${c}`} x={x} y={y} width="12" height="12" rx="3" fill={fill[s]} opacity={s === "free" ? 0.55 : 1} />;
       }))}
-      <path d="M128 82 l10 22 4-9 9-3z" fill="#fff" stroke="#07090c" strokeWidth="1.2" />
+      <path className="anim-bob" d="M128 82 l10 22 4-9 9-3z" fill="#fff" stroke="#07090c" strokeWidth="1.2" />
       <rect x="60" y="126" width="120" height="18" rx="9" fill="rgba(61,169,255,0.15)" stroke={B} />
       <text x="120" y="138" textAnchor="middle" fontSize="9" fill={B} fontFamily="ui-sans-serif,system-ui">2 seats · held 08:00</text>
     </svg>
@@ -68,7 +68,7 @@ export function IlluTicket({ className }: { className?: string }) {
       <rect x="40" y="36" width="70" height="8" rx="2" fill={M} />
       <rect x="40" y="52" width="96" height="6" rx="2" fill={L} />
       <rect x="40" y="64" width="80" height="6" rx="2" fill={L} />
-      <rect x="40" y="88" width="54" height="22" rx="5" fill="rgba(43,240,127,0.15)" stroke={G} />
+      <rect className="anim-blink" x="40" y="88" width="54" height="22" rx="5" fill="rgba(43,240,127,0.15)" stroke={G} />
       <text x="67" y="103" textAnchor="middle" fontSize="10" fontWeight="700" fill={G} fontFamily="ui-sans-serif,system-ui">GATE S1</text>
       <rect x="160" y="40" width="46" height="46" rx="4" fill="#fff" />
       {qr.map((row, y) => Array.from({ length: 7 }, (_, x) => ((row >> (6 - x)) & 1 ? <rect key={`${x}-${y}`} x={163 + x * 5.7} y={43 + y * 5.7} width="5.2" height="5.2" fill="#07090c" /> : null)))}
@@ -88,7 +88,7 @@ export function IlluGateRoute({ className }: { className?: string }) {
       <line x1="160" y1="82" x2="160" y2="158" stroke={G} strokeOpacity="0.4" />
       <circle cx="160" cy="120" r="12" fill="none" stroke={G} strokeOpacity="0.4" />
       <path d="M70 40 l40 -8 M250 200 l-40 8" stroke="#ff5d5d" strokeWidth="3" strokeLinecap="round" />
-      <path d="M200 226 C 205 205, 240 200, 250 186 S 262 170, 246 160" fill="none" stroke={B} strokeWidth="2.5" strokeDasharray="6 5" />
+      <path className="anim-dash" d="M200 226 C 205 205, 240 200, 250 186 S 262 170, 246 160" fill="none" stroke={B} strokeWidth="2.5" strokeDasharray="6 5" />
       <rect x="232" y="150" width="30" height="16" rx="4" fill={B} />
       <text x="247" y="161" textAnchor="middle" fontSize="8" fontWeight="700" fill="#07090c" fontFamily="ui-sans-serif,system-ui">S02</text>
       {gates.map(([x, y, code]) => (

@@ -104,9 +104,9 @@ export default async function EventDetail({ params }: Props) {
           <Panel className="p-6">
             <p className="text-sm text-fg-muted">Tickets from</p>
             <p className="font-display mt-1 text-3xl font-semibold">{e.priceFromPaise !== null ? formatINR(e.priceFromPaise) : "—"}</p>
-            <Link href={`/events/${e.code}/seats`} className={buttonVariants({ size: "lg", className: "mt-5 w-full" })}><Ticket />Select seats</Link>
+            <Link href={`/events/${e.code}/book`} className={buttonVariants({ size: "lg", className: "mt-5 w-full" })}><Ticket />Book by section</Link>
+            <Link href={`/events/${e.code}/seats`} className={buttonVariants({ variant: "secondary", size: "lg", className: "mt-2 w-full" })}><Box />Pick exact seats in 3D</Link>
             <p className="mt-3 text-xs text-fg-subtle">Up to {e.maxSeatsPerBooking} seats per booking. Seats are held for {e.lockMinutes} minutes while you pay.</p>
-            <PhaseNote phase={3} className="mt-4">Holding and booking seats for this event switch on with live inventory. The 3D stadium is explorable now.</PhaseNote>
           </Panel>
           <Panel className="p-6">
             <PanelHeader title="Cancellation policy" />
