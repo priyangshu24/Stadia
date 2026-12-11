@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const API_URL = process.env.API_URL ?? "http://localhost:4000";
 
 const config: NextConfig = {
-  transpilePackages: ["@stadia/ui", "@stadia/stadium-geometry", "@stadia/shared"],
+  transpilePackages: ["@stadia/ui", "@stadia/stadium-geometry", "@stadia/stadium-engine", "@stadia/shared"],
   reactStrictMode: true,
   // Lets a second dev server (e.g. the E2E harness on :3010) run from the same folder.
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
