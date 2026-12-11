@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
-const API_URL = process.env.API_URL ?? "http://localhost:4000";
+// On Vercel the hosted API is the default, so no project settings are needed; API_URL overrides it.
+const API_URL = process.env.API_URL || (process.env.VERCEL ? "https://stadia-sg17.onrender.com" : "http://localhost:4000");
 const config: NextConfig = {
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
   transpilePackages: ["@stadia/ui"],
