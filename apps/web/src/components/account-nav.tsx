@@ -1,11 +1,12 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CreditCard, History, Ticket, UserRound } from "lucide-react";
+import { CalendarDays, CreditCard, History, Ticket, UserRound } from "lucide-react";
 import { cn } from "@stadia/ui/lib/cn";
 
 const ITEMS = [
   { href: "/account", label: "My tickets", icon: Ticket },
+  { href: "/account/calendar", label: "Calendar", icon: CalendarDays },
   { href: "/account/bookings", label: "Bookings", icon: History },
   { href: "/account/payments", label: "Payments", icon: CreditCard },
   { href: "/account/profile", label: "Profile", icon: UserRound },

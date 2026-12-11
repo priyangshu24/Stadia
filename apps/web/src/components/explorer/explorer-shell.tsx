@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Accessibility, ArrowLeft, Sunset, Armchair, IndianRupee, Moon, Palette, Sun, Check, ChevronLeft, ChevronRight, ChevronUp, Eye, Plus, Info, Layers, Map as MapIcon, Maximize2, Minimize2, Rotate3d, Timer, Trash2, X,
+  Accessibility, ArrowLeft, Sunset, Armchair, IndianRupee, Moon, Palette, Sun, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eye, Plus, Info, Layers, Map as MapIcon, Maximize2, Minimize2, Rotate3d, Timer, Trash2, X,
 } from "lucide-react";
 import { SEAT_FLAG, seatViewMetrics, tierName, type GeneratedLayout } from "@stadia/stadium-geometry";
 import { Button, buttonVariants } from "@stadia/ui/components/button";
@@ -94,6 +94,7 @@ export function ExplorerShell({ slug, backHref, backLabel = "Back to event", boo
   const [focus, setFocus] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [seatView, setSeatView] = useState<number | null>(null); // seat whose eye the camera is at
+  const [seatBarHidden, setSeatBarHidden] = useState(false); // collapse the seat panel to see the whole view
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -400,8 +401,13 @@ export function ExplorerShell({ slug, backHref, backLabel = "Back to event", boo
         const prev = neighbour(seatView, -1), next = neighbour(seatView, 1);
         const isSel = selected.has(seatView);
         return (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex justify-center p-3 sm:p-4">
-            <GlassPanel className="pointer-events-auto w-full max-w-2xl rounded-xl p-4" role="region" aria-label="Your seat view">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex flex-col items-center gap-2 p-3 sm:p-4">
+            <button type="button" onClick={() => setSeatBarHidden((h) => !h)} aria-expanded={!seatBarHidden} aria-controls="seat-view-panel"
+              aria-label={seatBarHidden ? "Show seat details" : "Hide seat details"} title={seatBarHidden ? "Show seat details" : "Hide seat details"}
+              className="glass pointer-events-auto grid h-9 w-14 place-items-center rounded-full text-fg hover:text-pitch">
+              {seatBarHidden ? <ChevronUp className="size-5" aria-hidden /> : <ChevronDown className="size-5" aria-hidden />}
+            </button>
+            <GlassPanel id="seat-view-panel" className={cn("pointer-events-auto w-full max-w-2xl rounded-xl p-4", seatBarHidden && "hidden")} role="region" aria-label="Your seat view">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-volt"><Eye className="size-3.5" aria-hidden />View from your seat</p>

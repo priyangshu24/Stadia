@@ -7,6 +7,7 @@ import { Badge } from "@stadia/ui/components/badge";
 import { Panel } from "@stadia/ui/components/panel";
 import { formatINR } from "@stadia/shared";
 import { PageShell } from "@/components/page-shell";
+import { AddToCalendar } from "@/components/add-to-calendar";
 import { GateDirections } from "@/components/tickets/gate-directions";
 import { apiGet } from "@/lib/api-server";
 import { fmtDate, fmtTime } from "@/lib/format";
@@ -37,6 +38,13 @@ export default async function TicketPage({ params }: { params: Promise<{ ticketI
           </div>
           <a href={`/api/v1/tickets/${t.id}/pdf`} className={buttonVariants({ variant: "secondary" })}><Download />Download PDF</a>
         </div>
+
+        {t.status === "ISSUED" && (
+          <AddToCalendar size="sm" className="mt-4" entry={{
+            uid: t.reference, title: t.event.title, startsAt: t.event.startsAt, location: `${t.event.stadium.name}, ${t.event.stadium.city}`,
+            details: `STADIA ticket ${t.reference} (test mode)\n${t.seat.stand}, Block ${t.seat.block}, Row ${t.seat.row}, Seat ${t.seat.seat}${g.gate ? `\nEnter at Gate ${g.gate.code}` : ""}`,
+          }} />
+        )}
 
         <div className="mt-8 grid gap-6 lg:grid-cols-[1fr_320px]">
           <div className="space-y-6">

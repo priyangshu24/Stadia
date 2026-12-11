@@ -7,6 +7,7 @@ import { Badge } from "@stadia/ui/components/badge";
 import { Panel } from "@stadia/ui/components/panel";
 import { formatINR } from "@stadia/shared";
 import { PageShell } from "@/components/page-shell";
+import { AddToCalendar } from "@/components/add-to-calendar";
 import { apiGet } from "@/lib/api-server";
 import { fmtDate, fmtTime } from "@/lib/format";
 import { STATUS_LABEL, STATUS_TONE, type BookingDto } from "@/lib/bookings";
@@ -53,6 +54,15 @@ export default async function Confirmed({ params }: { params: Promise<{ id: stri
             <div className="flex justify-between font-medium"><dt>Paid (test)</dt><dd className="num">{formatINR(b.totalPaise)}</dd></div>
           </dl>
         </Panel>
+        {ok && (
+          <div className="mt-6 flex flex-col items-center gap-2">
+            <AddToCalendar className="justify-center" entry={{
+              uid: b.reference, title: b.event.title, startsAt: b.event.startsAt, location: `${b.event.stadium.name}, ${b.event.stadium.city}`,
+              details: `STADIA booking ${b.reference} (test mode)\n` + b.seats.map((s) => `${s.stand}, Block ${s.block}, Row ${s.row}, Seat ${s.seat}`).join("\n"),
+            }} />
+            <Link href="/account/calendar" className="text-sm text-pitch hover:underline">This match is now in your STADIA calendar →</Link>
+          </div>
+        )}
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           {ok && b.seats[0]?.ticket && <Link href={`/tickets/${b.seats[0].ticket.id}`} className={buttonVariants({ size: "lg" })}><Ticket />View tickets & gate pass</Link>}
           <Link href="/account/bookings" className={buttonVariants({ variant: "secondary", size: "lg" })}>My bookings</Link>
